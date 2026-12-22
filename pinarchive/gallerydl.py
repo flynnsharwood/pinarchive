@@ -1,9 +1,31 @@
 """Runs gallery-dl in-process, so one pass over a board both indexes and downloads it."""
 
+import json
 from pathlib import Path
 
-from gallery_dl import config, exception
+from gallery_dl import config, cookies, exception
 from gallery_dl.job import DownloadJob
+
+# Firefox stores no name for its own containers until they are edited
+CONTAINERS = {"personal": 1, "work": 2, "banking": 3, "shopping": 4}
+find_cookies = cookies._firefox_cookies_database
+
+
+def find_container(browser_name, profile=None, container=None):
+    """gallery-dl's lookup, which also knows Firefox's own containers by name."""
+    try:
+        return find_cookies(browser_name, profile, container)
+    except ValueError:
+        number = CONTAINERS.get(container.lower())
+        path, _ = find_cookies(browser_name, profile)
+        known = json.loads(Path(path).with_name("containers.json").read_text("utf-8"))
+        for one in known["identities"]:
+            if one["userContextId"] == number and not one.get("name"):
+                return path, number
+        raise
+
+
+cookies._firefox_cookies_database = find_container
 
 
 def configure(root, cookies_file=None):

@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 import webbrowser
+from collections import Counter
 from pathlib import Path
 
 import click
@@ -24,6 +25,8 @@ from .google import (
 from .label import make_server, pick
 from .logging_conf import configure_logging
 from .looks import Index, open_image, update_fingerprints
+from .older import compare
+from .older import write_page as write_older
 from .pinterest import PinterestClient
 from .pixboards import generate_html
 from .serve import Archive, load_token
@@ -31,6 +34,8 @@ from .serve import make_server as make_api_server
 from .sync import SyncManager
 from .tidy import apply_plan, make_plan, unwanted_pins
 from .verify import verify_storage
+from .violations import save as save_violations
+from .violations import write_page as write_violations
 
 CONFIG_FILE = "configs/accounts.yml"
 
@@ -257,6 +262,53 @@ def duplicates(cfg, delete, limit):
         raise click.ClickException(str(exc)) from exc
     finally:
         write_page(groups, status, page)
+
+
+@cli.command()
+@click.pass_obj
+def violations(cfg):
+    """List the pins Pinterest took down, with its reasons, on a page."""
+    root = cfg["storage"]["root"]
+    init_db(get_engine(cfg))
+    page = Path(expand("~/.local/share/pinarchive/violations.html"))
+    page.parent.mkdir(parents=True, exist_ok=True)
+    done = set()
+    with get_session_factory(cfg)() as session:
+        for account in cfg["accounts"]:
+            client = PinterestClient(root, account.get("cookies"))
+            # the browser can be logged in as somebody else than the config says
+            login = client.logged_in_as()
+            if login and login not in done:
+                items = client.list_violations()
+                save_violations(session, login, items)
+                session.commit()
+                done.add(login)
+                click.echo(f"{login}: {len(items)} listed by Pinterest")
+        entries = write_violations(session, [root, cfg["storage"]["hidden"]], page)
+        reasons = Counter(e.reason for e in entries if e.status != "Reinstated")
+    for reason, count in reasons.most_common():
+        click.echo(f"{count:4} {reason}")
+    click.echo(f"{reasons.total()} pins taken down, {len(entries) - reasons.total()} put back: {page}")
+    if not done:
+        raise click.ClickException("not logged in to Pinterest, so nothing was updated")
+    if missing := {a["username"] for a in cfg["accounts"]} - done:
+        click.echo(f"not logged in as {', '.join(sorted(missing))}: showing what was stored before")
+
+
+@cli.command()
+@click.argument("folder", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.pass_obj
+def older(cfg, folder):
+    """List the pictures in FOLDER, an older download, that the archive doesn't have."""
+    factory, root, hidden, _ = prepare_matching(cfg)
+    page = Path(expand("~/.local/share/pinarchive/older-pins.html"))
+    page.parent.mkdir(parents=True, exist_ok=True)
+    with factory() as session:
+        found = compare(session, folder.resolve(), root, hidden)
+        write_older(session, found, folder.resolve(), page)
+    for status, count in Counter(one.status for one in found).most_common():
+        click.echo(f"{count:5} {status}")
+    click.echo(f"See {page}")
 
 
 @cli.command("find-larger")

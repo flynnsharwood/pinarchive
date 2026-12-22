@@ -41,6 +41,7 @@ wait_for "PostgreSQL" pg_isready -h localhost
 
 run sync || fail "some boards were not synced"
 run tidy --apply || fail "tidy did not finish"
+run violations || fail "the list of pins taken down was not updated"
 run find-larger --per-day 30 || fail "the search for larger copies stopped" # free: 1000 a month
 run build-html || fail "the site was not built"
 say "done"

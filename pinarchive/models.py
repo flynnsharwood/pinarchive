@@ -132,3 +132,24 @@ class ImageSearch(Base):
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     engine: Mapped[str] = mapped_column(String)
     searched_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Violation(Base):
+    """A pin that Pinterest took down or flagged, and why. Kept if Pinterest forgets it."""
+
+    __tablename__ = "violations"
+
+    action_id: Mapped[str] = mapped_column(String, primary_key=True)  # Pinterest's id
+    account: Mapped[str] = mapped_column(String)
+    pin_id: Mapped[str] = mapped_column(String, index=True)  # often not in pins
+    board: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String)  # Deactivated, Reinstated, ...
+    reason: Mapped[str] = mapped_column(String)
+    explanation: Mapped[str] = mapped_column(Text)
+    policy_url: Mapped[str | None] = mapped_column(Text)
+    preview_url: Mapped[str | None] = mapped_column(Text)
+    masked: Mapped[bool] = mapped_column(default=False)  # Pinterest blurs the picture
+    appealed: Mapped[bool] = mapped_column(default=False)
+    found_at: Mapped[datetime | None]
+    first_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)

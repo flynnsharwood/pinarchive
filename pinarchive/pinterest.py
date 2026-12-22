@@ -5,6 +5,23 @@ from gallery_dl import exception, extractor
 from .gallerydl import FeedJob, configure
 
 ROOT = "https://www.pinterest.com"
+VIOLATION_FIELDS = ",".join(
+    [f"reportsandviolationscentercontent.{f}" for f in ("items", "show_self_harm_resources")]
+    + [
+        f"enforcementinformation.{f}"
+        for f in ("action_id", "object_information", "latest_status", "action_history")
+        + ("policy_violation",)
+    ]
+    + [f"enforcementpolicyviolation.{f}" for f in ("name", "url")]
+    + [
+        f"enforcementobjectinformation.{f}"
+        for f in ("id", "type_name", "name", "preview_url", "image_mask_status")
+    ]
+    + [f"enforcementlateststatus.{f}" for f in ("component", "timestamp", "explanation")]
+    + [f"enforcementstatuscomponent.{f}" for f in ("name", "value", "type")]
+    + [f"enforcementactionhistory.{f}" for f in ("status_name", "timestamp")]
+    + ["richtext.text"]
+)
 
 
 class PinterestClient:
@@ -58,6 +75,27 @@ class PinterestClient:
         extr.initialize()
         data = extr.api._call("UserSettings", {})["resource_response"]["data"]
         return (data or {}).get("username")
+
+    def list_violations(self):
+        """The saved pins on the "Reports and violations" page of whoever is logged in."""
+        extr = self._extractor(f"{ROOT}/pin/1/")
+        extr.initialize()
+        items, bookmark = {}, None
+        while True:
+            data = {"fields": VIOLATION_FIELDS, "page_size": 100, "section_type": 3}  # 3: saved
+            if bookmark:
+                data["bookmark"] = bookmark
+            answer = extr.api._call(
+                "Api", {"url": "/v3/reports_and_violations_center/content/", "data": data}
+            )
+            page = (answer["resource_response"].get("data") or {}).get("items")
+            if page is None:
+                raise RuntimeError("Pinterest's list of violations has an unknown format")
+            known = len(items)
+            items.update((item["action_id"], item) for item in page)
+            bookmark = answer["resource_response"].get("bookmark")
+            if not bookmark or bookmark == "-end-" or len(items) == known:
+                return list(items.values())
 
     def delete_pin(self, pin_id):
         """Delete a pin on Pinterest. This can't be undone. Raises if it is refused."""

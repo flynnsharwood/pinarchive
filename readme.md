@@ -27,6 +27,8 @@ createdb -h localhost -U postgres pinterest
 | `label [--count N]` | Label images as AI or not on a local page, to test AI detectors with |
 | `serve` | Local server for the browser userscript; prints the link to install it |
 | `duplicates [--delete]` | List pins saved twice in one place; `--delete` removes the extra ones on Pinterest |
+| `violations` | List pins that Pinterest took down, with its reasons, on a page: `~/.local/share/pinarchive/violations.html` |
+| `older FOLDER` | Compare an older download with the archive and list what is missing on a page: `~/.local/share/pinarchive/older-pins.html` |
 | `find-larger [--limit N \| --per-day N] [--dry-run]` | Search Google for larger copies of small images |
 | `build-html` | Run pixBoards |
 | `sync-and-build` | `sync`, then `build-html` |
@@ -35,7 +37,7 @@ The config is `configs/accounts.yml`, or `pinarchive --config FILE COMMAND`.
 
 ## Autostart
 
-`scripts/autostart.sh` waits for the network and PostgreSQL, then runs `sync`, `tidy --apply`,
+`scripts/autostart.sh` waits for the network and PostgreSQL, then runs `sync`, `tidy --apply`, `violations`,
 `find-larger --per-day 30` and `build-html`. It logs to `~/.local/state/pinarchive/autostart.log` and sends a desktop
 notification if something fails. `PINARCHIVE_DRY=1` only shows the steps.
 
