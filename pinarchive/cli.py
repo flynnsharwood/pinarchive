@@ -8,6 +8,8 @@ from pathlib import Path
 import click
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
+from .choose import Chooser
+from .choose import make_server as make_choice_server
 from .config import ConfigError, expand, load_config
 from .copies import Mirrors
 from .db import get_engine, get_session_factory, init_db
@@ -25,7 +27,7 @@ from .google import (
 from .label import make_server, pick
 from .logging_conf import configure_logging
 from .looks import Index, open_image, update_fingerprints
-from .older import compare
+from .older import MISSING, compare, flagged
 from .older import write_page as write_older
 from .pinterest import PinterestClient
 from .pixboards import generate_html
@@ -297,18 +299,36 @@ def violations(cfg):
 
 @cli.command()
 @click.argument("folder", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--choose", is_flag=True, help="Show the missing ones one by one, to add them.")
+@click.option("--open/--no-open", "open_page", default=True, help="With --choose: open the browser.")
 @click.pass_obj
-def older(cfg, folder):
+def older(cfg, folder, choose, open_page):
     """List the pictures in FOLDER, an older download, that the archive doesn't have."""
     factory, root, hidden, _ = prepare_matching(cfg)
-    page = Path(expand("~/.local/share/pinarchive/older-pins.html"))
-    page.parent.mkdir(parents=True, exist_ok=True)
+    folder, data = folder.resolve(), Path(expand("~/.local/share/pinarchive"))
+    data.mkdir(parents=True, exist_ok=True)
+    page = data / "older-pins.html"
     with factory() as session:
-        found = compare(session, folder.resolve(), root, hidden)
-        write_older(session, found, folder.resolve(), page)
-    for status, count in Counter(one.status for one in found).most_common():
+        found = compare(session, folder, root, hidden)
+        write_older(session, found, folder, page)
+        reasons = flagged(session)
+    for status, count in Counter(one.status for one in found.values()).most_common():
         click.echo(f"{count:5} {status}")
     click.echo(f"See {page}")
+    if not choose:
+        return
+    log = data / "older-choices.jsonl"
+    chooser = Chooser(found, folder, root, log, data / "undone", reasons)
+    missing = sum(one.status == MISSING for one in found.values())
+    click.echo(f"{len(chooser.items)} to choose from; {missing - len(chooser.items)} left out")
+    server, url = make_choice_server(chooser)
+    click.echo(f"{url}\nCtrl+C stops it; every choice is saved as you go.")
+    if open_page:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        click.echo(f"\n{len(chooser.added)} added to {root}")
 
 
 @cli.command("find-larger")

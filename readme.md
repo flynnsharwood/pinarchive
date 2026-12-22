@@ -28,7 +28,7 @@ createdb -h localhost -U postgres pinterest
 | `serve` | Local server for the browser userscript; prints the link to install it |
 | `duplicates [--delete]` | List pins saved twice in one place; `--delete` removes the extra ones on Pinterest |
 | `violations` | List pins that Pinterest took down, with its reasons, on a page: `~/.local/share/pinarchive/violations.html` |
-| `older FOLDER` | Compare an older download with the archive and list what is missing on a page: `~/.local/share/pinarchive/older-pins.html` |
+| `older FOLDER [--choose]` | Compare an older download with the archive and list what is missing on a page: `~/.local/share/pinarchive/older-pins.html`; `--choose` shows them one by one, to add them to the archive |
 | `find-larger [--limit N \| --per-day N] [--dry-run]` | Search Google for larger copies of small images |
 | `build-html` | Run pixBoards |
 | `sync-and-build` | `sync`, then `build-html` |

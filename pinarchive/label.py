@@ -2,13 +2,11 @@
 
 import json
 import re
-import secrets
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import select
 
+from .local import PageHandler, start
 from .models import Label, utcnow
 from .storage import sha256
 
@@ -37,34 +35,10 @@ def pick(root, hidden, count):
 
 
 def make_server(images, session_factory, port=0):
-    """Returns (server, url). The url holds a token; nothing is served without it."""
-    token = secrets.token_urlsafe(16)
+    """Returns (server, url)."""
     files = dict(images)
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def reply(self, body, content_type="application/json", status=200):
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def request_path(self):
-            """The path, or None (after answering 403) for anything but our own page."""
-            url = urlsplit(self.path)
-            given = parse_qs(url.query).get("token", [""])[0]
-            host = self.headers.get("Host", "")
-            if host == f"127.0.0.1:{self.server.server_port}" and secrets.compare_digest(
-                given.encode(), token.encode()
-            ):
-                return url.path
-            self.reply(b"forbidden", "text/plain", 403)
-
+    class Handler(PageHandler):
         def do_GET(self):
             path = self.request_path()
             if path is None:
@@ -84,19 +58,15 @@ def make_server(images, session_factory, port=0):
             path = self.request_path()
             if path is None:
                 return
-            try:
-                data = json.loads(self.rfile.read(min(int(self.headers["Content-Length"]), 1000)))
-                digest, label = data["image"], data["label"]
-            except (KeyError, TypeError, ValueError):
-                digest = label = None
-            if path != "/label" or digest not in files or label not in LABELS:
+            data = self.read_json()
+            digest, label = data.get("image"), data.get("label")
+            if path != "/label" or str(digest) not in files or label not in LABELS:
                 return self.reply(b"bad request", "text/plain", 400)
             with session_factory.begin() as session:
                 session.merge(Label(sha256=digest, label=label, labelled_at=utcnow()))
             self.reply(b"{}")
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    return server, f"http://127.0.0.1:{server.server_port}/?token={token}"
+    return start(Handler, port)
 
 
 PAGE = """<!DOCTYPE html>

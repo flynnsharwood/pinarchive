@@ -41,7 +41,7 @@ def test_compare(tmp_path):
             )
         )
         found = compare(session, older, root, hidden)
-        assert {(o.files[0].name, o.status, len(o.files)) for o in found} == {
+        assert {(o.files[0].name, o.status, len(o.files)) for o in found.values()} == {
             ("pinterest_2.jpg", AGAIN, 1),
             ("pinterest_3.jpg", HIDDEN, 1),
             ("pinterest_4.mp4", AGAIN, 1),

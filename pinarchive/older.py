@@ -57,7 +57,7 @@ def fingerprint(file):
 
 
 def compare(session, older, root, hidden):
-    """An Old for every picture in older whose pin is not in root."""
+    """{sha256: Old} of every picture in older whose pin is not in root."""
     here, away = media_files(root), media_files(hidden)
     pins_here = {pin_of(p) for p in here} - {None}
     pins_away = {pin_of(p): p for p in away}
@@ -111,7 +111,7 @@ def compare(session, older, root, hidden):
             if file is not None:
                 old.match = file
                 old.status = AGAIN if file.is_relative_to(root) else HIDDEN
-    return list(found.values())
+    return found
 
 
 def details(file):
@@ -162,10 +162,15 @@ def card(old, older, reasons):
     )
 
 
+def flagged(session):
+    """{pin id: reason} of the pins that Pinterest took down or flagged."""
+    return dict(tuple(r) for r in session.execute(select(Violation.pin_id, Violation.reason)))
+
+
 def write_page(session, found, older, path):
-    reasons = dict(tuple(r) for r in session.execute(select(Violation.pin_id, Violation.reason)))
+    reasons = flagged(session)
     order = [MISSING, HIDDEN, AGAIN]
-    found = sorted(found, key=lambda old: (order.index(old.status), str(old.files[0])))
+    found = sorted(found.values(), key=lambda old: (order.index(old.status), str(old.files[0])))
     folders = [old.files[0].parent.relative_to(older) for old in found]
     filters = (
         options("status", [old.status for old in found], MISSING)
