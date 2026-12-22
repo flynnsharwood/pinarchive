@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         pinarchive
 // @namespace    pinarchive
-// @version      1.2
+// @version      1.2.1
 // @description  Pinterest: marks archived images, dims AI images, shows originals, squares corners, can hide the feed. Any page: finds copies of archived images.
 // @match        *://*/*
 // @noframes
@@ -189,12 +189,28 @@
     html[data-pa-square] *{border-radius:0!important}
     html[data-pa-square] :is(img,video,button,input,textarea,div,span,section,article,figure){
       mask-image:none!important;clip-path:none!important}
-    html:is([data-pa-nofeed],[data-pa-norelated]) :is([data-grid-item],[data-test-id=pin],[data-test-id=pinWrapper]){
-      visibility:hidden!important}`; // not display:none: Pinterest would keep loading more to fill the page
+    html[data-pa-nofeed] :is([data-grid-item],[data-test-id=pin],[data-test-id=pinWrapper]),
+    html[data-pa-norelated] [data-pa-related]{visibility:hidden!important}`; // not display:none: Pinterest would keep loading more to fill the page
 
   const GRID = "[data-grid-item],[data-test-id=pin],[data-test-id=pinWrapper]";
   const currentPin = () => (/^\/pin\/(?:[^/]*--)?([\w-]+)/.exec(location.pathname) || [])[1];
-  const mainImages = () => pinImages().filter(({ img }) => img.width >= 200 && !img.closest(GRID));
+  const mainImages = () => pinImages().filter(({ img }) => img.width >= 200 && !img.closest("[data-pa-related]"));
+
+  // The open pin can be in the same kind of box as the related ones. So a box only counts as related
+  // if it links to another pin and nothing in it belongs to the open one.
+  function markRelated() {
+    const id = currentPin();
+    const own = new Set((pinFiles.get(id) || []).map(f => /([0-9a-f]{32})\.\w+$/.exec(f.url)?.[1]).filter(Boolean));
+    for (const box of document.querySelectorAll(GRID + ",[data-pa-related]")) {
+      const links = [...box.querySelectorAll("a[href*='/pin/']")];
+      if (box.matches("a[href*='/pin/']")) links.push(box);
+      const pins = links.map(a => (/\/pin\/(?:[^/]*--)?([\w-]+)/.exec(a.href) || [])[1]);
+      const related = Boolean(id) && pins.some(p => p && p !== id) && !pins.includes(id)
+        && !box.matches("[data-test-id*=closeup i]") && !box.querySelector("[data-test-id*=closeup i],video[controls]")
+        && ![...box.querySelectorAll("img")].some(img => own.has(hashOf(img)) || img.width >= 400);
+      box.toggleAttribute("data-pa-related", related);
+    }
+  }
 
   function currentFiles() {
     const files = pinFiles.get(currentPin());
@@ -293,6 +309,7 @@
     set("nofeed", home && on("nofeed"));
     set("norelated", Boolean(pin) && on("norelated"));
     if (pin !== shownPin) { shownPin = pin; closeViewer(); }
+    markRelated();
     placeButton();
     sharpen();
   }
