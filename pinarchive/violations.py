@@ -15,7 +15,7 @@ from .sync import check_id
 
 DETAILS = "https://www.pinterest.com/reports-and-violations/violations/saved/details/{}/"
 # The page lists these pins, but never shows, links or loads the picture.
-WITHHELD = {"child safety"}
+WITHHELD = {"wthld"}
 APPEAL_CLOSED = "Your window to appeal this violation has closed."
 
 
