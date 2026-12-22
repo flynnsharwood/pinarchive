@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         pinarchive
 // @namespace    pinarchive
-// @version      1.1
-// @description  Marks archived images and dims AI images on Pinterest; finds copies of archived images on any page.
+// @version      1.2
+// @description  Pinterest: marks archived images, dims AI images, shows originals, squares corners, can hide the feed. Any page: finds copies of archived images.
 // @match        *://*/*
 // @noframes
 // @grant        GM_xmlhttpRequest
@@ -64,6 +64,31 @@
     return found ? `mentions "${found[0]}"` : null;
   }
 
+  // --- Pinterest: the original files of a pin, from the same answers -----------------------
+
+  const pinFiles = new Map(); // pin id -> [{ url, video }], more than one for multi-page pins
+  const toOriginal = url => url.replace(/(i\.pinimg\.com\/)(?:\d+x\d*(?:_RS)?)\//, "$1originals/");
+
+  function filesOf(pin) {
+    const files = [];
+    const add = (images, videos) => {
+      const mp4 = Object.values(videos?.video_list || {}).filter(v => /\.mp4$/.test(v?.url))
+        .sort((a, b) => (b.width || 0) - (a.width || 0))[0];
+      if (mp4) return files.push({ url: mp4.url, video: true });
+      const sizes = Object.values(images || {}).filter(i => i?.url).sort((a, b) => (b.width || 0) - (a.width || 0));
+      const url = (images?.orig || images?.originals)?.url || (sizes[0] && toOriginal(sizes[0].url));
+      if (url && !files.some(f => f.url === url)) files.push({ url, video: false });
+    };
+    for (const page of pin.story_pin_data?.pages || []) {
+      const before = files.length;
+      for (const block of Object.values(page?.blocks || {})) add(block?.image?.images, block?.video);
+      if (files.length === before) add(page?.image?.images);
+    }
+    for (const slot of pin.carousel_data?.carousel_slots || []) add(slot?.images, slot?.videos);
+    if (!files.length) add(pin.images, pin.videos);
+    return files;
+  }
+
   function readPins(root) {
     const todo = [root];
     let added = false;
@@ -71,6 +96,8 @@
       const o = todo.pop();
       if (!o || typeof o !== "object") continue;
       if (typeof o.id === "string" && o.images && typeof o.images === "object") {
+        const files = filesOf(o);
+        if (files.length >= (pinFiles.get(o.id)?.length || 1)) pinFiles.set(o.id, files);
         const reason = aiReason(o);
         if (reason) {
           added = true;
@@ -147,10 +174,134 @@
     }
   }
 
+  // --- Pinterest: square corners, original images, hiding the feed or related pins ---------
+
+  // Each can be switched in the Tampermonkey menu: [menu text, on at first]
+  const OPTIONS = {
+    square: ["Square corners", true],
+    sharp: ["Original resolution on pin pages", true],
+    nofeed: ["Hide the pins on the home page", false],
+    norelated: ["Hide the related pins on pin pages", false],
+  };
+  const on = name => GM_getValue(name, OPTIONS[name][1]);
+
+  const PIN_CSS = `
+    html[data-pa-square] *{border-radius:0!important}
+    html[data-pa-square] :is(img,video,button,input,textarea,div,span,section,article,figure){
+      mask-image:none!important;clip-path:none!important}
+    html:is([data-pa-nofeed],[data-pa-norelated]) :is([data-grid-item],[data-test-id=pin],[data-test-id=pinWrapper]){
+      visibility:hidden!important}`; // not display:none: Pinterest would keep loading more to fill the page
+
+  const GRID = "[data-grid-item],[data-test-id=pin],[data-test-id=pinWrapper]";
+  const currentPin = () => (/^\/pin\/(?:[^/]*--)?([\w-]+)/.exec(location.pathname) || [])[1];
+  const mainImages = () => pinImages().filter(({ img }) => img.width >= 200 && !img.closest(GRID));
+
+  function currentFiles() {
+    const files = pinFiles.get(currentPin());
+    if (files?.length) return files;
+    const biggest = mainImages().sort((a, b) => b.img.width * b.img.height - a.img.width * a.img.height)[0];
+    return biggest ? [{ url: toOriginal(biggest.img.currentSrc || biggest.img.src), video: false }] : [];
+  }
+
+  // The original can have another extension than the smaller sizes, so the others are tried too.
+  const working = new Map(); // url -> promise of the address that loads, or null
+  function findOriginal(url) {
+    if (!working.has(url)) working.set(url, (async () => {
+      for (const u of new Set([url, ...["jpg", "png", "webp", "gif"].map(e => url.replace(/\.\w+$/, "." + e))])) {
+        const ok = await new Promise(done => {
+          const test = new Image();
+          test.onload = () => done(true);
+          test.onerror = () => done(false);
+          test.src = u;
+        });
+        if (ok) return u;
+      }
+      return null;
+    })());
+    return working.get(url);
+  }
+
+  async function sharpen() {
+    const id = currentPin();
+    if (!id || !on("sharp")) return;
+    const byHash = new Map(currentFiles().filter(f => !f.video).map(f => [/([0-9a-f]{32})\.\w+$/.exec(f.url)?.[1], f.url]));
+    for (const { img, hash } of mainImages()) {
+      if (!byHash.has(hash) || /\/originals\//.test(img.currentSrc || img.src)) continue;
+      const url = await findOriginal(byHash.get(hash));
+      if (!url || currentPin() !== id || hashOf(img) !== hash) continue; // moved on while loading
+      img.removeAttribute("srcset");
+      img.src = url;
+    }
+  }
+
+  let viewer = null;
+  function closeViewer() { viewer?.remove(); viewer = null; }
+  function openViewer() {
+    closeViewer();
+    viewer = document.createElement("div");
+    viewer.id = "pinarchive-viewer";
+    viewer.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483646";
+    const root = viewer.attachShadow({ mode: "closed" }), style = document.createElement("style");
+    style.textContent = `main{position:absolute;inset:0;overflow:auto;background:rgba(0,0,0,.9);cursor:zoom-out;
+      display:flex;flex-direction:column;align-items:safe center;justify-content:safe center;gap:12px}
+      img,video{flex:none;display:block} p{color:#ebdbb2;font:14px system-ui,sans-serif}`;
+    const box = document.createElement("main");
+    box.onclick = e => { if (e.target.tagName !== "VIDEO") closeViewer(); };
+    for (const { url, video } of currentFiles()) {
+      const el = document.createElement(video ? "video" : "img");
+      if (video) { el.controls = true; el.src = url; }
+      else findOriginal(url).then(u => {
+        if (u) el.src = u; else el.replaceWith(Object.assign(document.createElement("p"), { textContent: "Couldn't load " + url }));
+      });
+      box.append(el);
+    }
+    root.append(style, box);
+    document.documentElement.append(viewer);
+  }
+
+  // A real link, so a middle click opens the original in a tab.
+  let sizeButton = null, sizeLink = null;
+  function placeButton() {
+    const files = currentPin() ? currentFiles() : [];
+    if (!files.length) { sizeButton?.remove(); return; }
+    if (!sizeButton) {
+      sizeButton = document.createElement("div");
+      sizeButton.id = "pinarchive-size";
+      sizeButton.style.cssText = "all:initial;position:fixed;left:16px;bottom:16px;z-index:2147483645";
+      const style = document.createElement("style");
+      style.textContent = `a{display:block;padding:8px 14px;background:#282828;color:#ebdbb2;border:1px solid #665c54;
+        font:600 14px system-ui,sans-serif;text-decoration:none;cursor:pointer} a:hover{background:#3c3836}`;
+      sizeLink = document.createElement("a");
+      sizeLink.target = "_blank";
+      sizeLink.rel = "noreferrer";
+      sizeLink.title = "Click: show the original. Middle click: open it in a tab";
+      sizeLink.onclick = e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); openViewer(); } };
+      sizeButton.attachShadow({ mode: "closed" }).append(style, sizeLink);
+    }
+    sizeLink.textContent = files.length > 1 ? `Full size (${files.length})` : "Full size";
+    const { url, video } = files[0];
+    sizeLink.href = url;
+    if (!video) findOriginal(url).then(u => { if (u && sizeLink.href === url) sizeLink.href = u; });
+    if (!sizeButton.isConnected) document.documentElement.append(sizeButton);
+  }
+
+  let shownPin;
+  function updatePage() {
+    const home = /^\/(?:home(?:feed)?\/?)?$/.test(location.pathname), pin = currentPin();
+    const set = (name, value) => document.documentElement.toggleAttribute("data-pa-" + name, value);
+    set("square", on("square"));
+    set("nofeed", home && on("nofeed"));
+    set("norelated", Boolean(pin) && on("norelated"));
+    if (pin !== shownPin) { shownPin = pin; closeViewer(); }
+    placeButton();
+    sharpen();
+  }
+
   function later() {
     if (timer) return;
     timer = setTimeout(async () => {
       timer = null;
+      updatePage();
       markAi();
       if (Date.now() < pause) return;
       try { await markArchived(); } catch (e) {
@@ -169,8 +320,16 @@
       style.textContent = `img[data-pinarchive]{outline:4px solid #fabd2f!important;outline-offset:-4px}
         html[data-pinarchive-ai=dim] img[data-pinarchive-ai]{opacity:.15!important;transition:opacity .15s}
         html[data-pinarchive-ai=dim] img[data-pinarchive-ai]:hover{opacity:1!important}
-        html[data-pinarchive-ai=hide] img[data-pinarchive-ai]{visibility:hidden!important}`;
+        html[data-pinarchive-ai=hide] img[data-pinarchive-ai]{visibility:hidden!important}` + PIN_CSS;
       document.head.append(style);
+      updatePage();
+      for (const [name, [text]] of Object.entries(OPTIONS)) GM_registerMenuCommand(`${text}: on or off`, () => {
+        GM_setValue(name, !on(name));
+        updatePage();
+        panel().say(`${text}: ${on(name) ? "on" : "off"}.` + (name === "sharp" && !on(name) ? " Reload to see the smaller image again." : ""));
+      });
+      window.addEventListener("popstate", later);
+      document.addEventListener("keydown", e => { if (e.key === "Escape") closeViewer(); });
       const setMode = mode => { document.documentElement.dataset.pinarchiveAi = mode; };
       setMode(GM_getValue("ai", "dim"));
       GM_registerMenuCommand("AI images: dim, hide or show", () => {

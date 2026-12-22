@@ -48,6 +48,9 @@ With `pinarchive serve` running, open the link it prints; Tampermonkey offers to
   pin. Hover to see the folder.
   AI images are dimmed (hover to see them; the menu can hide or show them) if Pinterest labels
   them, or their text or link says so. Most AI images say nothing, so this misses most.
+  Pin pages show the image in its original resolution and have a "Full size" button (middle click
+  opens the original in a tab). Corners are square. The menu can switch these off, and can hide the
+  pins on the home page and the related pins on pin pages.
 - **On any page,** the menu entry "Find archived images on this page" compares its images with the
   archive by appearance. Copies at least as large as the archived file are saved in `copies`, and as
   mirrors if imgUploader knows the image. Nothing is sent to the server on other pages until you
