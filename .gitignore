@@ -1,0 +1,14 @@
+# holds the database password
+configs/accounts.yml
+*cookies*.txt
+
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+logs/
+
+# notes for Claude Code
+CLAUDE.md

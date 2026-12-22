@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pinarchive"
+dynamic = ["version"]
+description = "Pinterest archival system built on gallery-dl, PostgreSQL and pixBoards."
+readme = "readme.md"
+requires-python = ">=3.11"
+dependencies = [
+    "SQLAlchemy>=2.0",
+    "psycopg[binary]>=3.2",
+    "click>=8.0",
+    "PyYAML>=6.0",
+    "Pillow>=10.0",
+    "numpy>=2.0",
+    # gallerydl.py subclasses gallery-dl's DownloadJob, which is not a stable API
+    "gallery-dl>=1.32,<1.33",
+    "yt-dlp",  # gallery-dl uses it for video pins
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+pinarchive = "pinarchive.cli:cli"
+
+[tool.setuptools]
+packages = ["pinarchive"]
+
+[tool.setuptools.package-data]
+pinarchive = ["*.user.js"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pinarchive.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

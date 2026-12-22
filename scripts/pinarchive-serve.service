@@ -1,0 +1,14 @@
+[Unit]
+Description=pinarchive server for the browser userscript
+
+[Service]
+WorkingDirectory=%h/Projects/pinarchive
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/Projects/pinarchive/.venv/bin/pinarchive serve
+# also covers a start before PostgreSQL is up
+Restart=on-failure
+RestartSec=15
+Nice=10
+
+[Install]
+WantedBy=default.target

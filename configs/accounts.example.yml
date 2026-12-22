@@ -1,0 +1,39 @@
+# Copy to configs/accounts.yml (ignored by git) and edit. Paths may use ~ and $VARIABLES.
+
+postgres:
+  host: localhost
+  port: 5432
+  database: pinterest
+  user: postgres
+  password: password     # or set PINARCHIVE_DB_PASSWORD
+
+storage:
+  # files go to <root>/<board owner>/<board>/[<section>/]
+  root: ~/gallery-dl/pinterest
+  # where "tidy" moves unwanted files; same filesystem as root, but outside it
+  hidden: ~/.pinterest_hidden
+
+sync:
+  # a normal sync stops reading a board after this many already archived pins in a row
+  stop_after_known: 50
+
+accounts:
+  - username: account1
+    # read from Firefox, where you are logged in to Pinterest. With several logins:
+    # firefox:PROFILE, firefox::CONTAINER or firefox:PROFILE::CONTAINER
+    cookies: firefox
+  - username: account2
+    cookies: ~/cookies/account2.txt   # or a Netscape cookies.txt export
+
+pixboards:
+  command: pixboards --config ~/path/to/pixboards.yml
+  # for "deleted --build"
+  deleted_command: pixboards --config ~/path/to/pixboards.yml --dir ~/.local/share/pinarchive/deleted-pins
+
+# optional: record copies found on the web as mirrors in imgUploader's database
+mirrors:
+  env_file: ~/Projects/imgUploader/.env   # for its DATABASE_URL
+
+# for "find-larger"; or set GOOGLE_VISION_API_KEY
+google:
+  api_key:
